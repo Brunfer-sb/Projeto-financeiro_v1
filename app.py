@@ -54,7 +54,7 @@ def exigir_senha() -> None:
         return
     if st.session_state.get("ok"):
         return
-    st.title("💳 Finanças")
+    ui.cabecalho(st, "Finanças", "Entre para ver sua situação financeira")
     digitada = st.text_input("Senha", type="password")
     if digitada:
         if hmac.compare_digest(digitada, str(senha)):
@@ -90,108 +90,24 @@ def dados():
 
 
 # ------------------------------------------------------------------ páginas
-def pg_cockpit():
-    d = dados()
-    ui.titulo(st, "Cockpit", "Sua situação financeira real, em um só lugar")
-    hoje = date.today()
-    atalhos = {"Este mês": (hoje.replace(day=1), hoje),
-               "Mês passado": ((hoje.replace(day=1) - timedelta(days=1)).replace(day=1),
-                               hoje.replace(day=1) - timedelta(days=1)),
-               "Últimos 90 dias": (hoje - timedelta(days=89), hoje),
-               "Este ano": (date(hoje.year, 1, 1), hoje), "Personalizado": None}
-    esc = st.radio("Período", list(atalhos), horizontal=True, label_visibility="collapsed")
-    if atalhos[esc]:
-        ini, fim = atalhos[esc]
-    else:
-        c1, c2 = st.columns(2)
-        ini = c1.date_input("De", hoje.replace(day=1), format="DD/MM/YYYY")
-        fim = c2.date_input("Até", hoje, format="DD/MM/YYYY")
-    contas_nomes = [c["nome"] for c in d["contas"]]
-    sel = st.multiselect("Contas", contas_nomes, placeholder="Todas as contas")
-
-    df = ins.montar_df(d["transacoes"], d["categorias"], d["contas"])
-    if df.empty:
-        st.info("Ainda não há lançamentos. Vá em **Importar** e suba o extrato de um banco.")
-        return
-    atual = ins.filtrar(df, ini, fim, sel)
-    pi, pf = ins.periodo_anterior(ini, fim)
-    ant = ins.filtrar(df, pi, pf, sel)
-    r, ra = ins.resumo(atual, ini, fim), ins.resumo(ant, pi, pf)
-
-    taxa = r.taxa_poupanca
-    cor_res = VERDE if r.saldo >= 0 else VERMELHO
-    st.markdown(ui.kpis([
-        ui.kpi("Entradas", brl(r.entradas), _cmp(ins.variacao(r.entradas, ra.entradas), False), AZUL),
-        ui.kpi("Saídas", brl(r.saidas), _cmp(ins.variacao(r.saidas, ra.saidas), True), LARANJA),
-        ui.kpi("Resultado", brl(r.saldo, sinal=True), "entradas − saídas", cor_res),
-        ui.kpi("Poupança", pct(taxa) if taxa is not None else "—", "do que você recebeu",
-               VERDE if (taxa or 0) >= 0.1 else "#e39a00"),
-    ]), unsafe_allow_html=True)
-    st.caption(f"{data_br(ini)} a {data_br(fim)} · média de {brl(r.media_diaria)}/dia em gastos")
-
-    st.subheader("Insights")
-    for nivel, txt in ins.alertas(atual, ant, r):
-        st.markdown(ui.alerta(nivel, txt), unsafe_allow_html=True)
-
-    st.subheader("Para onde foi o dinheiro")
-    cats = ins.por_categoria(atual)
-    if not cats.empty:
-        topo = cats.head(8)
-        outros = cats.iloc[8:]["total"].sum()
-        if outros > 0:
-            topo = pd.concat([topo, pd.DataFrame([{"categoria": "Outras", "total": outros}])])
-        topo = topo.iloc[::-1]
-        fig = go.Figure(go.Bar(x=topo["total"], y=topo["categoria"], orientation="h",
-                               marker_color=AZUL, text=[brl(v) for v in topo["total"]],
-                               textposition="outside", cliponaxis=False,
-                               hovertemplate="%{y}: %{text}<extra></extra>"))
-        fig.update_xaxes(visible=False)
-        st.plotly_chart(estilizar(fig, 60 + 38 * len(topo)), use_container_width=True,
-                        config={"displayModeBar": False})
-        with st.expander("Ver por subcategoria"):
-            sub = ins.por_categoria(atual, "subcategoria").head(15)
-            sub["total"] = sub["total"].map(brl)
-            st.dataframe(sub, hide_index=True, use_container_width=True)
-
-    st.subheader("Evolução mensal")
-    mes = ins.por_mes(ins.filtrar(df, date(2000, 1, 1), fim, sel)).tail(12)
-    if len(mes) >= 1:
-        fig = go.Figure()
-        fig.add_bar(x=[rotulo_mes(m) for m in mes["mes"]], y=mes["entradas"], name="Entradas",
-                    marker_color=AZUL, marker_cornerradius=4)
-        fig.add_bar(x=[rotulo_mes(m) for m in mes["mes"]], y=mes["saidas"], name="Saídas",
-                    marker_color=LARANJA, marker_cornerradius=4)
-        fig.update_layout(barmode="group", bargap=0.35)
-        st.plotly_chart(estilizar(fig), use_container_width=True, config={"displayModeBar": False})
-
-    st.subheader("Maiores gastos")
-    g = atual[(atual["tipo"] == "despesa") & (atual["valor"] < 0)].nsmallest(5, "valor")
-    for _, t in g.iterrows():
-        st.markdown(
-            f'<div class="card compacto"><div class="row"><div><div class="t">{escape(t["descricao"])}</div>'
-            f'<div class="m">{data_br(t["data"].date())} · {escape(t["categoria"])} · {escape(t["conta"])}</div></div>'
-            f'<div class="right big">{brl(-t["valor"])}</div></div></div>', unsafe_allow_html=True)
-
-    st.subheader("Metas e contas fixas")
-    _bloco_metas_fixas(d, hoje)
-
-
 TOM_META = {"concluida": "ok", "no_ritmo": "info", "atrasada": "warn", "vencida": "bad"}
 COR_META = {"concluida": VERDE, "no_ritmo": AZUL, "atrasada": "#e39a00", "vencida": VERMELHO}
 TOM_FIXA = {"pago": "ok", "atrasado": "bad", "vence_hoje": "warn", "pendente": "mute"}
+ICONE_FIXA = {"pago": ("✅", "verde"), "atrasado": ("⚠️", "vermelho"), "vence_hoje": ("⏰", "ambar"),
+              "pendente": ("📅", "azul")}
 
 
 def _card_meta(m, r) -> str:
+    cor = COR_META[r.status]
     return (
-        f'<div class="card"><div class="row"><div><div class="t">{escape(m["nome"])}</div>'
-        f'<div class="m">prazo {data_br(sv.para_data(m["prazo"]))} · {r.meses_restantes} meses</div></div>'
-        f'{ui.badge(mt.ROTULO_STATUS[r.status], TOM_META[r.status])}</div>'
-        f'{barra(r.progresso, COR_META[r.status])}'
-        f'<div class="row" style="align-items:baseline"><span class="big">{brl(r.guardado)}</span>'
-        f'<span class="big" style="color:var(--blue-d)">{pct(r.progresso)}</span></div>'
-        f'<div class="row m"><span>de {brl(r.alvo)}</span><span>faltam {brl(r.faltante)}</span></div>'
-        f'<div class="m" style="margin-top:.35rem">Guardar <b style="color:var(--ink)">{brl(r.mensal_necessario)}</b> por mês '
-        f'para chegar lá</div></div>')
+        f'<div class="card"><div class="row"><div style="min-width:0"><div class="t">{escape(m["nome"])}</div>'
+        f'<div class="m">prazo {data_br(sv.para_data(m["prazo"]))} · {r.meses_restantes} meses</div>'
+        f'<div style="margin-top:.45rem">{ui.badge(mt.ROTULO_STATUS[r.status], TOM_META[r.status])}</div></div>'
+        f'{ui.anel(r.progresso, cor)}</div>'
+        f'<div style="margin-top:.8rem"><span class="big">{brl(r.guardado)}</span> '
+        f'<span class="m">de {brl(r.alvo)}</span></div>'
+        f'<div class="foot"><span>Faltam <b>{brl(r.faltante)}</b></span>'
+        f'<span>Guardar <b>{brl(r.mensal_necessario)}</b>/mês</span></div></div>')
 
 
 def _bloco_metas_fixas(d, hoje):
@@ -202,23 +118,130 @@ def _bloco_metas_fixas(d, hoje):
         resumos.append((m, mt.resumir_meta(float(m["valor_alvo"]), g, sv.para_data(m["prazo"]),
                                            sv.para_data(m["criado_em"]), hoje)))
     if resumos:
+        ui.secao(st, "Próxima meta")
         m, r = sorted(resumos, key=lambda x: x[0]["prazo"])[0]
         st.markdown(_card_meta(m, r), unsafe_allow_html=True)
     sts = fx.status_do_mes(d["despesas_fixas"], d["pagamentos_fixas"], hoje, hoje)
     pend = [s for s in sts if s.status != "pago"]
     if sts:
-        total = sum(s.valor_previsto for s in pend)
-        linhas = "".join(
-            f'<div class="row" style="padding:.32rem 0;border-top:1px solid var(--line)"><div>'
-            f'<div class="t" style="font-size:.9rem">{escape(s.nome)}</div>'
-            f'<div class="m">vence {data_br(s.vencimento)}</div></div><div class="right">'
-            f'<div class="t" style="font-size:.9rem">{brl(s.valor_previsto)}</div>'
-            f'{ui.badge(fx.ROTULO[s.status], TOM_FIXA[s.status])}</div></div>' for s in pend[:4])
-        st.markdown(
-            f'<div class="card"><div class="row"><div class="t">Contas fixas do mês</div>'
-            f'{ui.badge(f"{len(sts) - len(pend)}/{len(sts)} pagas", "ok" if not pend else "info")}</div>'
-            f'<div class="m" style="margin-bottom:.4rem">Faltam {brl(total)}</div>{linhas}</div>',
-            unsafe_allow_html=True)
+        ui.secao(st, "Contas fixas do mês", f"{len(sts) - len(pend)}/{len(sts)} pagas")
+        for s in pend[:4]:
+            ic, tom = ICONE_FIXA[s.status]
+            st.markdown(ui.item(ic, s.nome, f"vence {data_br(s.vencimento)}", brl(s.valor_previsto),
+                                ui.badge(fx.ROTULO[s.status], TOM_FIXA[s.status]), tom),
+                        unsafe_allow_html=True)
+        if not pend:
+            st.markdown(ui.alerta("bom", "Todas as contas fixas do mês estão pagas."), unsafe_allow_html=True)
+
+
+def pg_cockpit():
+    d = dados()
+    hoje = date.today()
+    hero = st.container()  # preenchido depois que o período é conhecido
+    atalhos = {"Este mês": (hoje.replace(day=1), hoje),
+               "Mês passado": ((hoje.replace(day=1) - timedelta(days=1)).replace(day=1),
+                               hoje.replace(day=1) - timedelta(days=1)),
+               "90 dias": (hoje - timedelta(days=89), hoje),
+               "Este ano": (date(hoje.year, 1, 1), hoje), "Outro": None}
+    esc = st.pills("Período", list(atalhos), default="Este mês", label_visibility="collapsed") or "Este mês"
+    if atalhos[esc]:
+        ini, fim = atalhos[esc]
+    else:
+        c1, c2 = st.columns(2)
+        ini = c1.date_input("De", hoje.replace(day=1), format="DD/MM/YYYY")
+        fim = c2.date_input("Até", hoje, format="DD/MM/YYYY")
+    sel = []
+    if d["contas"]:
+        with st.expander("Filtrar por conta"):
+            sel = st.multiselect("Contas", [c["nome"] for c in d["contas"]], placeholder="Todas as contas",
+                                 label_visibility="collapsed")
+
+    df = ins.montar_df(d["transacoes"], d["categorias"], d["contas"])
+    atual = ins.filtrar(df, ini, fim, sel) if not df.empty else df
+    pi, pf = ins.periodo_anterior(ini, fim)
+    ant = ins.filtrar(df, pi, pf, sel) if not df.empty else df
+    r, ra = ins.resumo(atual, ini, fim), ins.resumo(ant, pi, pf)
+    periodo = f"{ini.strftime('%d/%m')} – {fim.strftime('%d/%m/%Y')}"
+    top1 = r.top_categorias.iloc[0]["categoria"] if not r.top_categorias.empty else "—"
+    parte1 = pct(r.top_categorias.iloc[0]["parte"]) if not r.top_categorias.empty else "dos gastos"
+    taxa = r.taxa_poupanca
+    sinal = "+" if r.saldo > 0 else ""
+    hero.markdown(
+        f'<div class="hero"><div class="top"><div class="eyebrow">Visão geral</div>'
+        f'<span class="pill">{periodo}</span></div>'
+        f'<div class="lbl">Resultado do período</div><div class="big">{sinal}{brl(r.saldo)}</div>'
+        f'<div class="glass-row">'
+        f'<div class="glass"><div class="g1"><span class="dot" style="background:#7ee2a8"></span>Entradas</div>'
+        f'<div class="g2">{brl(r.entradas)}</div></div>'
+        f'<div class="glass"><div class="g1"><span class="dot" style="background:#ffb88a"></span>Saídas</div>'
+        f'<div class="g2">{brl(r.saidas)}</div></div></div></div>'
+        f'<div class="float"><div><div class="k">Poupança</div><div class="v">{pct(taxa) if taxa is not None else "—"}</div>'
+        f'<div class="d">do que entrou</div></div>'
+        f'<div><div class="k">Por dia</div><div class="v">{brl(r.media_diaria)}</div><div class="d">em gastos</div></div>'
+        f'<div><div class="k">Maior gasto</div><div class="v">{escape(top1)}</div>'
+        f'<div class="d">{parte1}</div></div></div>',
+        unsafe_allow_html=True)
+
+    if df.empty:
+        st.markdown(ui.alerta("info", "Ainda não há lançamentos. Suba o extrato de um banco para ver "
+                                      "seus gastos, insights e gráficos aqui."), unsafe_allow_html=True)
+        with st.container(key="cta"):
+            st.page_link(PAGINAS["importar"], label="Importar extrato", icon=":material/upload_file:")
+        return
+
+    ui.secao(st, "Insights")
+    for nivel, txt in ins.alertas(atual, ant, r):
+        st.markdown(ui.alerta(nivel, txt), unsafe_allow_html=True)
+
+    ui.secao(st, "Para onde foi o dinheiro")
+    cats = ins.por_categoria(atual)
+    if not cats.empty:
+        total = float(cats["total"].sum())
+        for i, (_, c) in enumerate(cats.head(6).iterrows()):
+            ic, tom = ui.icone_categoria(c["categoria"])
+            parte = c["total"] / total if total > 0 else 0
+            st.markdown(ui.item(ic, c["categoria"], f"{pct(parte)} dos gastos", brl(c["total"]), "", tom,
+                                ui.minibar(parte, AZUL)), unsafe_allow_html=True)
+        if len(cats) > 6:
+            with st.expander(f"Ver as outras {len(cats) - 6} categorias"):
+                outras = cats.iloc[6:].copy()
+                outras["total"] = outras["total"].map(brl)
+                st.dataframe(outras, hide_index=True, use_container_width=True)
+        with st.expander("Ver por subcategoria"):
+            sub = ins.por_categoria(atual, "subcategoria").head(15)
+            sub["total"] = sub["total"].map(brl)
+            st.dataframe(sub, hide_index=True, use_container_width=True)
+
+    ui.secao(st, "Evolução mensal")
+    mes = ins.por_mes(ins.filtrar(df, date(2000, 1, 1), fim, sel)).tail(12)
+    if len(mes) >= 1:
+        fig = go.Figure()
+        fig.add_bar(x=[rotulo_mes(m) for m in mes["mes"]], y=mes["entradas"], name="Entradas",
+                    marker_color=AZUL, marker_cornerradius=6)
+        fig.add_bar(x=[rotulo_mes(m) for m in mes["mes"]], y=mes["saidas"], name="Saídas",
+                    marker_color=LARANJA, marker_cornerradius=6)
+        fig.update_layout(barmode="group", bargap=0.35)
+        st.plotly_chart(estilizar(fig), use_container_width=True, config={"displayModeBar": False})
+
+    ui.secao(st, "Maiores gastos")
+    g = atual[(atual["tipo"] == "despesa") & (atual["valor"] < 0)].nsmallest(5, "valor")
+    for _, t in g.iterrows():
+        ic, tom = ui.icone_categoria(t["categoria"])
+        st.markdown(ui.item(ic, t["descricao"], f'{data_br(t["data"].date())} · {t["conta"]}',
+                            brl(-t["valor"]), escape(t["categoria"]), tom), unsafe_allow_html=True)
+
+    _bloco_metas_fixas(d, hoje)
+
+
+def pg_mais():
+    ui.cabecalho(st, "Mais", "Importação, dívidas e configurações")
+    with st.container(key="menu"):
+        st.page_link(PAGINAS["importar"], label="Importar extrato (CSV)", icon=":material/upload_file:")
+        st.page_link(PAGINAS["dividas"], label="Dívidas e contratos", icon=":material/trending_down:")
+        st.page_link(PAGINAS["cadastros"], label="Contas, categorias e regras", icon=":material/tune:")
+    if st.session_state.get("ok") and st.button("Sair"):
+        st.session_state["ok"] = False
+        st.rerun()
 
 
 def pg_importar():
@@ -411,17 +434,20 @@ def pg_dividas():
         r = dv.resumir_divida(crono, pagos)
         tot += r.saldo_devedor
         prog = r.parcelas_pagas / r.parcelas_total
-        prox = (f"próxima {brl(r.proxima.valor)} em {data_br(r.proxima.vencimento)}"
-                if r.proxima else "quitada")
+        prox = (f"Próxima: {brl(r.proxima.valor)} em {data_br(r.proxima.vencimento)}"
+                if r.proxima else "Quitada")
         selo = ui.badge(f"{len(r.atrasadas)} em atraso", "bad") if r.atrasadas else \
             ui.badge("Quitada" if not r.proxima else "Em dia", "ok")
+        cor = VERMELHO if r.atrasadas else AZUL
         st.markdown(
-            f'<div class="card"><div class="row"><div><div class="t">{escape(x["nome"])}</div>'
-            f'<div class="m">{escape(x["credor"] or "")}</div></div>{selo}</div>{barra(prog, AZUL)}'
-            f'<div class="row"><div><span class="big">{brl(r.saldo_devedor)}</span> '
-            f'<span class="m">saldo devedor</span></div><div class="right m">{r.parcelas_pagas}/{r.parcelas_total} parcelas</div></div>'
-            f'<div class="m" style="margin-top:.35rem">{prox}<br>Juros restantes {brl(r.juros_restantes)} · '
-            f'quitação {data_br(r.quitacao_prevista)}</div></div>', unsafe_allow_html=True)
+            f'<div class="card"><div class="row"><div style="min-width:0"><div class="t">{escape(x["nome"])}</div>'
+            f'<div class="m">{escape(x["credor"] or "")} · {r.parcelas_pagas}/{r.parcelas_total} parcelas</div>'
+            f'<div style="margin-top:.45rem">{selo}</div></div>{ui.anel(prog, cor)}</div>'
+            f'<div style="margin-top:.8rem"><span class="big">{brl(r.saldo_devedor)}</span> '
+            f'<span class="m">saldo devedor</span></div>'
+            f'<div class="foot"><span>{prox}</span><span>Quitação <b>{data_br(r.quitacao_prevista)}</b></span></div>'
+            f'<div class="foot" style="border:none;margin-top:.1rem;padding-top:0"><span>Juros restantes '
+            f'<b>{brl(r.juros_restantes)}</b></span></div></div>', unsafe_allow_html=True)
         with st.expander(f"Detalhes — {x['nome']}"):
             if r.proxima and st.button(f"Registrar pagamento da parcela {r.proxima.numero}", key=f"pg{x['id']}"):
                 repo.inserir("pagamentos_divida", {"divida_id": x["id"], "numero_parcela": r.proxima.numero,
@@ -471,21 +497,21 @@ def pg_fixas():
         return
     prev = sum(s.valor_previsto for s in sts)
     pago = sum(s.valor_pago or 0 for s in sts if s.status == "pago")
-    c1, c2 = st.columns(2)
-    c1.metric("Previsto no mês", brl(prev)); c2.metric("Já pago", brl(pago))
+    st.markdown(f'<div class="duo"><div><div class="k">Previsto no mês</div><div class="v">{brl(prev)}</div></div>'
+                f'<div><div class="k">Já pago</div><div class="v">{brl(pago)}</div></div></div>', unsafe_allow_html=True)
     atr = [s for s in sts if s.status == "atrasado"]
     if atr:
-        st.error(f"{len(atr)} conta(s) em atraso: " + ", ".join(s.nome for s in atr))
+        st.markdown(ui.alerta("critico", f"{len(atr)} conta(s) em atraso: " + ", ".join(s.nome for s in atr)),
+                    unsafe_allow_html=True)
     for s in sts:
-        c1, c2 = st.columns([3, 1], vertical_alignment="center")
-        extra = f" · pago em {data_br(s.data_pagamento)}" if s.status == "pago" else \
-            (f" · {abs(s.dias)} dia(s) de atraso" if s.status == "atrasado" else "")
+        c1, c2 = st.container(key=f"fxrow{s.id}").columns([3, 1.1], vertical_alignment="center")
+        extra = f" · pago em {data_br(s.data_pagamento)}" if s.status == "pago" else ""
+        rotulo = f"Atrasado {abs(s.dias)}d" if s.status == "atrasado" else fx.ROTULO[s.status]
         valor = s.valor_pago if s.status == "pago" else s.valor_previsto
-        c1.markdown(
-            f'<div class="card compacto" style="margin:0"><div class="row"><div><div class="t">{escape(s.nome)}</div>'
-            f'<div class="m">vence {data_br(s.vencimento)}{extra}</div></div><div class="right">'
-            f'<div class="t">{brl(valor)}</div>{ui.badge(fx.ROTULO[s.status], TOM_FIXA[s.status])}</div></div></div>',
-            unsafe_allow_html=True)
+        ic, tom = ICONE_FIXA[s.status]
+        c1.markdown(ui.item(ic, s.nome, f"vence {s.vencimento.strftime('%d/%m')}{extra}", brl(valor),
+                            ui.badge(rotulo, TOM_FIXA[s.status]), tom),
+                    unsafe_allow_html=True)
         if s.status == "pago":
             if c2.button("Desfazer", key=f"u{s.id}"):
                 for p in d["pagamentos_fixas"]:
@@ -533,13 +559,23 @@ def pg_cadastros():
 
 
 exigir_senha()
-nav = st.navigation([
-    st.Page(pg_cockpit, title="Cockpit", icon="📊", default=True),
-    st.Page(pg_importar, title="Importar", icon="📥", url_path="importar"),
-    st.Page(pg_lancamentos, title="Lançamentos", icon="🧾", url_path="lancamentos"),
-    st.Page(pg_metas, title="Metas", icon="🎯", url_path="metas"),
-    st.Page(pg_dividas, title="Dívidas", icon="📉", url_path="dividas"),
-    st.Page(pg_fixas, title="Fixas", icon="📅", url_path="fixas"),
-    st.Page(pg_cadastros, title="Cadastros", icon="⚙️", url_path="cadastros"),
-], position="top")
+PAGINAS = {
+    "cockpit": st.Page(pg_cockpit, title="Início", icon=":material/home:", default=True),
+    "lancamentos": st.Page(pg_lancamentos, title="Lançar", icon=":material/receipt_long:", url_path="lancamentos"),
+    "metas": st.Page(pg_metas, title="Metas", icon=":material/flag:", url_path="metas"),
+    "fixas": st.Page(pg_fixas, title="Fixas", icon=":material/event_repeat:", url_path="fixas"),
+    "mais": st.Page(pg_mais, title="Mais", icon=":material/apps:", url_path="mais"),
+    "importar": st.Page(pg_importar, title="Importar", icon=":material/upload_file:", url_path="importar"),
+    "dividas": st.Page(pg_dividas, title="Dívidas", icon=":material/trending_down:", url_path="dividas"),
+    "cadastros": st.Page(pg_cadastros, title="Cadastros", icon=":material/tune:", url_path="cadastros"),
+}
+nav = st.navigation(list(PAGINAS.values()), position="hidden")
 nav.run()
+with st.container(key="bottomnav"):
+    cols = st.columns(5)
+    for col, chave in zip(cols, ("cockpit", "lancamentos", "metas", "fixas", "mais")):
+        with col:
+            pg = PAGINAS[chave]
+            st.page_link(pg, label=pg.title, icon=pg.icon)
+ATIVO = {"Início": 1, "Lançar": 2, "Metas": 3, "Fixas": 4}.get(nav.title, 5)  # páginas extras ficam em "Mais"
+st.markdown(ui.css_ativo(ATIVO), unsafe_allow_html=True)

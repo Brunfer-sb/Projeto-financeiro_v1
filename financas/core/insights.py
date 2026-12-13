@@ -41,9 +41,16 @@ def entradas(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def saidas(df: pd.DataFrame) -> pd.DataFrame:
-    """Despesas reais. Transferências entre contas e pagamento de fatura ficam de fora.
-    Estornos (valor positivo em categoria de despesa) abatem a despesa."""
-    return df[df["tipo"] == "despesa"]
+    """Despesas reais: só valores negativos em categorias de despesa.
+
+    Transferências ficam de fora. Créditos (valor positivo) em categoria de despesa
+    NÃO abatem as saídas: um empréstimo recebido ou um estorno grande escondia gastos reais.
+    Eles aparecem separados em `creditos_em_despesa` e geram um aviso."""
+    return df[(df["tipo"] == "despesa") & (df["valor"] < 0)]
+
+
+def creditos_em_despesa(df: pd.DataFrame) -> pd.DataFrame:
+    return df[(df["tipo"] == "despesa") & (df["valor"] > 0)]
 
 
 @dataclass
@@ -56,6 +63,7 @@ class Resumo:
     dias: int
     maior_gasto: dict | None
     sem_categoria: int
+    creditos_em_despesa: float = 0.0
     top_categorias: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
@@ -73,7 +81,8 @@ def resumo(df: pd.DataFrame, ini: date, fim: date) -> Resumo:
            .sort_values(ascending=False).reset_index(name="total"))
     top["parte"] = top["total"] / sai if sai > 0 else 0
     return Resumo(ent, sai, ent - sai, (ent - sai) / ent if ent > 0 else None,
-                  sai / dias, dias, maior, int((df["categoria"] == "Sem categoria").sum()), top)
+                  sai / dias, dias, maior, int((df["categoria"] == "Sem categoria").sum()),
+                  float(creditos_em_despesa(df)["valor"].sum()), top)
 
 
 def por_mes(df: pd.DataFrame) -> pd.DataFrame:
@@ -126,6 +135,10 @@ def alertas(df_atual: pd.DataFrame, df_ant: pd.DataFrame, r: Resumo) -> list[tup
                 subiu.append((v - a, cat, v / a - 1))
         for dif, cat, var in sorted(subiu, reverse=True)[:2]:
             out.append(("atencao", f"{cat} subiu {pct(var)} (+{brl(dif)}) vs. período anterior."))
+    if r.creditos_em_despesa > 0:
+        out.append(("atencao", f"{brl(r.creditos_em_despesa)} em créditos estão em categorias de despesa e "
+                               "não entram nas entradas (ex.: empréstimo recebido, estorno). "
+                               "Se forem receita, troque a categoria em Lançar."))
     if r.sem_categoria:
         n = r.sem_categoria
         out.append(("atencao", f"{n} lançamento{'s' if n > 1 else ''} sem categoria — "

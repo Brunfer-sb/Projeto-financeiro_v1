@@ -1,0 +1,7 @@
+Extrato Conta Corrente
+Conta;123456
+Período;01/12/2026 a 10/12/2026
+
+Data Lançamento;Histórico;Descrição;Valor;Saldo
+02/12/2026;Pix enviado;PADARIA CENTRAL;-12,50;1.000,00
+03/12/2026;Pix recebido;JOAO;"1.250,00";2.250,00

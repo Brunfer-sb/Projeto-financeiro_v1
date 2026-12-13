@@ -22,7 +22,7 @@ CSS = """
 html, body, [class*="css"], .stApp {font-family:'Inter',-apple-system,'Segoe UI',sans-serif !important; color:var(--ink);}
 .stApp {background:var(--bg);}
 #MainMenu, footer, [data-testid="stDecoration"], header[data-testid="stHeader"], [data-testid="stToolbar"] {display:none !important;}
-.block-container {max-width:480px !important; padding:0 1rem 7.5rem !important;}
+.block-container {max-width:480px !important; padding:0 1rem 11rem !important;}
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {display:none !important;}
 
 /* ---------- cabeçalho em degradê ---------- */
@@ -124,7 +124,7 @@ div[data-testid="stButtonGroup"] button[data-selected="true"] p {color:#fff !imp
 label[data-testid="stWidgetLabel"] p {font-size:.8rem; font-weight:600; color:var(--ink2);}
 
 /* ---------- navegação inferior ---------- */
-.st-key-bottomnav {position:fixed; bottom:12px; left:50%; transform:translateX(-50%); width:min(456px, calc(100% - 24px)); z-index:1000;
+.st-key-bottomnav {position:fixed; bottom:60px; left:50%; transform:translateX(-50%); width:min(456px, calc(100% - 24px)); z-index:1000;
   background:rgba(255,255,255,.97); backdrop-filter:blur(12px); border-radius:26px; padding:.4rem .35rem; box-shadow:0 10px 34px rgba(15,30,80,.22);}
 .st-key-bottomnav [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:0 !important; align-items:stretch;}
 .st-key-bottomnav [data-testid="stColumn"] {min-width:0 !important; flex:1 1 0 !important; width:auto !important;}

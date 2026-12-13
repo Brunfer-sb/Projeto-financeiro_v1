@@ -127,5 +127,7 @@ def alertas(df_atual: pd.DataFrame, df_ant: pd.DataFrame, r: Resumo) -> list[tup
         for dif, cat, var in sorted(subiu, reverse=True)[:2]:
             out.append(("atencao", f"{cat} subiu {pct(var)} (+{brl(dif)}) vs. período anterior."))
     if r.sem_categoria:
-        out.append(("atencao", f"{r.sem_categoria} lançamentos sem categoria — categorize para análises mais precisas."))
+        n = r.sem_categoria
+        out.append(("atencao", f"{n} lançamento{'s' if n > 1 else ''} sem categoria — "
+                               "categorize para análises mais precisas."))
     return out

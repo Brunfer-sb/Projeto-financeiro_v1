@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+from html import escape
 from datetime import date, timedelta
 
 import pandas as pd
@@ -9,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from financas import services as sv
+from financas import ui
 from financas.core import dividas as dv
 from financas.core import fixas as fx
 from financas.core import importador as im
@@ -25,20 +27,7 @@ SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a
 AZUL, LARANJA, VERDE, VERMELHO = "#257de0", "#f47230", "#008a17", "#dc3c3d"
 TINTA, TINTA2, GRADE = "#191919", "#666666", "#e7e7e7"
 
-st.markdown("""
-<style>
-.block-container {padding: 3.2rem 0.9rem 4rem; max-width: 720px;}
-h1 {font-size: 1.5rem !important; margin-bottom: .2rem;}
-h2, h3 {font-size: 1.1rem !important;}
-div[data-testid="stMetric"] {background:#fff; border:1px solid #e7e7e7; border-radius:12px; padding:.7rem .9rem;}
-div[data-testid="stMetricValue"] {font-size:1.35rem;}
-.card {background:#fff; border:1px solid #e7e7e7; border-radius:12px; padding:.8rem 1rem; margin-bottom:.6rem;}
-.card small {color:#666;}
-.alerta {border-left:4px solid; padding:.5rem .8rem; background:#fff; border-radius:6px; margin-bottom:.4rem; font-size:.92rem;}
-.bar {height:10px; background:#e7e7e7; border-radius:5px; overflow:hidden; margin:.35rem 0;}
-.bar > div {height:100%; border-radius:5px;}
-</style>
-""", unsafe_allow_html=True)
+ui.aplicar(st)
 
 
 # ------------------------------------------------------------------ infraestrutura
@@ -76,16 +65,21 @@ def exigir_senha() -> None:
 
 
 def estilizar(fig: go.Figure, altura: int = 300) -> go.Figure:
-    fig.update_layout(height=altura, margin=dict(l=0, r=0, t=10, b=0), paper_bgcolor="#fff",
-                      plot_bgcolor="#fff", font=dict(color=TINTA2, size=12),
-                      legend=dict(orientation="h", y=-0.2, x=0))
-    fig.update_xaxes(gridcolor=GRADE, linecolor="#c2c2c2")
+    fig.update_layout(height=altura, margin=dict(l=4, r=10, t=10, b=0), paper_bgcolor="rgba(0,0,0,0)",
+                      plot_bgcolor="rgba(0,0,0,0)", font=dict(color=TINTA2, size=12, family="Inter, sans-serif"),
+                      hoverlabel=dict(bgcolor="#14181f", font_color="#fff", font_family="Inter, sans-serif"),
+                      legend=dict(orientation="h", y=-0.22, x=0))
+    fig.update_xaxes(gridcolor=GRADE, linecolor="#c2c2c2", zeroline=False)
     fig.update_yaxes(gridcolor=GRADE, linecolor="#c2c2c2")
     return fig
 
 
-def barra(progresso: float, cor: str) -> str:
-    return f'<div class="bar"><div style="width:{min(progresso, 1) * 100:.0f}%;background:{cor}"></div></div>'
+barra = ui.barra
+
+
+def _cmp(variacao, subir_e_ruim: bool) -> str:
+    chip = ui.chip_variacao(variacao, subir_e_ruim)
+    return f"{chip}vs. período anterior" if chip else "sem período anterior"
 
 
 def dados():
@@ -98,7 +92,7 @@ def dados():
 # ------------------------------------------------------------------ páginas
 def pg_cockpit():
     d = dados()
-    st.title("Cockpit")
+    ui.titulo(st, "Cockpit", "Sua situação financeira real, em um só lugar")
     hoje = date.today()
     atalhos = {"Este mês": (hoje.replace(day=1), hoje),
                "Mês passado": ((hoje.replace(day=1) - timedelta(days=1)).replace(day=1),
@@ -124,21 +118,20 @@ def pg_cockpit():
     ant = ins.filtrar(df, pi, pf, sel)
     r, ra = ins.resumo(atual, ini, fim), ins.resumo(ant, pi, pf)
 
-    c1, c2 = st.columns(2)
-    c1.metric("Entradas", brl(r.entradas), pct(ins.variacao(r.entradas, ra.entradas)) if ra.entradas else None)
-    c2.metric("Saídas", brl(r.saidas), pct(ins.variacao(r.saidas, ra.saidas)) if ra.saidas else None,
-              delta_color="inverse")
-    c3, c4 = st.columns(2)
-    c3.metric("Resultado", brl(r.saldo, sinal=True))
-    c4.metric("Taxa de poupança", pct(r.taxa_poupanca) if r.taxa_poupanca is not None else "—")
+    taxa = r.taxa_poupanca
+    cor_res = VERDE if r.saldo >= 0 else VERMELHO
+    st.markdown(ui.kpis([
+        ui.kpi("Entradas", brl(r.entradas), _cmp(ins.variacao(r.entradas, ra.entradas), False), AZUL),
+        ui.kpi("Saídas", brl(r.saidas), _cmp(ins.variacao(r.saidas, ra.saidas), True), LARANJA),
+        ui.kpi("Resultado", brl(r.saldo, sinal=True), "entradas − saídas", cor_res),
+        ui.kpi("Poupança", pct(taxa) if taxa is not None else "—", "do que você recebeu",
+               VERDE if (taxa or 0) >= 0.1 else "#e39a00"),
+    ]), unsafe_allow_html=True)
     st.caption(f"{data_br(ini)} a {data_br(fim)} · média de {brl(r.media_diaria)}/dia em gastos")
 
     st.subheader("Insights")
-    cores = {"critico": VERMELHO, "atencao": "#f2a600", "info": AZUL, "bom": VERDE}
-    icones = {"critico": "🔴", "atencao": "🟠", "info": "🔵", "bom": "🟢"}
     for nivel, txt in ins.alertas(atual, ant, r):
-        st.markdown(f'<div class="alerta" style="border-color:{cores[nivel]}">{icones[nivel]} {txt}</div>',
-                    unsafe_allow_html=True)
+        st.markdown(ui.alerta(nivel, txt), unsafe_allow_html=True)
 
     st.subheader("Para onde foi o dinheiro")
     cats = ins.por_categoria(atual)
@@ -174,12 +167,31 @@ def pg_cockpit():
     st.subheader("Maiores gastos")
     g = atual[(atual["tipo"] == "despesa") & (atual["valor"] < 0)].nsmallest(5, "valor")
     for _, t in g.iterrows():
-        st.markdown(f'<div class="card"><b>{brl(-t["valor"])}</b> · {t["descricao"]}<br>'
-                    f'<small>{data_br(t["data"].date())} · {t["categoria"]} · {t["conta"]}</small></div>',
-                    unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="card compacto"><div class="row"><div><div class="t">{escape(t["descricao"])}</div>'
+            f'<div class="m">{data_br(t["data"].date())} · {escape(t["categoria"])} · {escape(t["conta"])}</div></div>'
+            f'<div class="right big">{brl(-t["valor"])}</div></div></div>', unsafe_allow_html=True)
 
     st.subheader("Metas e contas fixas")
     _bloco_metas_fixas(d, hoje)
+
+
+TOM_META = {"concluida": "ok", "no_ritmo": "info", "atrasada": "warn", "vencida": "bad"}
+COR_META = {"concluida": VERDE, "no_ritmo": AZUL, "atrasada": "#e39a00", "vencida": VERMELHO}
+TOM_FIXA = {"pago": "ok", "atrasado": "bad", "vence_hoje": "warn", "pendente": "mute"}
+
+
+def _card_meta(m, r) -> str:
+    return (
+        f'<div class="card"><div class="row"><div><div class="t">{escape(m["nome"])}</div>'
+        f'<div class="m">prazo {data_br(sv.para_data(m["prazo"]))} · {r.meses_restantes} meses</div></div>'
+        f'{ui.badge(mt.ROTULO_STATUS[r.status], TOM_META[r.status])}</div>'
+        f'{barra(r.progresso, COR_META[r.status])}'
+        f'<div class="row" style="align-items:baseline"><span class="big">{brl(r.guardado)}</span>'
+        f'<span class="big" style="color:var(--blue-d)">{pct(r.progresso)}</span></div>'
+        f'<div class="row m"><span>de {brl(r.alvo)}</span><span>faltam {brl(r.faltante)}</span></div>'
+        f'<div class="m" style="margin-top:.35rem">Guardar <b style="color:var(--ink)">{brl(r.mensal_necessario)}</b> por mês '
+        f'para chegar lá</div></div>')
 
 
 def _bloco_metas_fixas(d, hoje):
@@ -191,23 +203,27 @@ def _bloco_metas_fixas(d, hoje):
                                            sv.para_data(m["criado_em"]), hoje)))
     if resumos:
         m, r = sorted(resumos, key=lambda x: x[0]["prazo"])[0]
-        st.markdown(f'<div class="card"><b>Próxima meta: {m["nome"]}</b><br>'
-                    f'<small>{brl(r.guardado)} de {brl(r.alvo)} · prazo {data_br(sv.para_data(m["prazo"]))}</small>'
-                    f'{barra(r.progresso, AZUL)}<small>Guardar {brl(r.mensal_necessario)}/mês · '
-                    f'{mt.ROTULO_STATUS[r.status]}</small></div>', unsafe_allow_html=True)
+        st.markdown(_card_meta(m, r), unsafe_allow_html=True)
     sts = fx.status_do_mes(d["despesas_fixas"], d["pagamentos_fixas"], hoje, hoje)
     pend = [s for s in sts if s.status != "pago"]
     if sts:
         total = sum(s.valor_previsto for s in pend)
-        st.markdown(f'<div class="card"><b>Contas fixas do mês</b><br><small>{len(sts) - len(pend)} de '
-                    f'{len(sts)} pagas · faltam {brl(total)}</small></div>', unsafe_allow_html=True)
-        for s in pend[:4]:
-            st.write(f"{fx.ICONE[s.status]} {s.nome} — {brl(s.valor_previsto)} · {data_br(s.vencimento)}")
+        linhas = "".join(
+            f'<div class="row" style="padding:.32rem 0;border-top:1px solid var(--line)"><div>'
+            f'<div class="t" style="font-size:.9rem">{escape(s.nome)}</div>'
+            f'<div class="m">vence {data_br(s.vencimento)}</div></div><div class="right">'
+            f'<div class="t" style="font-size:.9rem">{brl(s.valor_previsto)}</div>'
+            f'{ui.badge(fx.ROTULO[s.status], TOM_FIXA[s.status])}</div></div>' for s in pend[:4])
+        st.markdown(
+            f'<div class="card"><div class="row"><div class="t">Contas fixas do mês</div>'
+            f'{ui.badge(f"{len(sts) - len(pend)}/{len(sts)} pagas", "ok" if not pend else "info")}</div>'
+            f'<div class="m" style="margin-bottom:.4rem">Faltam {brl(total)}</div>{linhas}</div>',
+            unsafe_allow_html=True)
 
 
 def pg_importar():
     repo = obter_repo()
-    st.title("Importar extrato")
+    ui.titulo(st, "Importar extrato", "Suba o CSV do banco: categorias e duplicadas são tratadas por você")
     contas = repo.listar("contas")
     if not contas:
         st.warning("Cadastre uma conta primeiro (página **Cadastros**).")
@@ -267,7 +283,7 @@ def pg_importar():
 
 def pg_lancamentos():
     repo = obter_repo()
-    st.title("Lançamentos")
+    ui.titulo(st, "Lançamentos", "Revise categorias e registre gastos manuais")
     d = dados()
     nomes = sv.nomes_categorias(d["categorias"])
     contas = {c["id"]: c["nome"] for c in d["contas"]}
@@ -331,7 +347,7 @@ def pg_lancamentos():
 def pg_metas():
     repo = obter_repo()
     d = dados()
-    st.title("Metas")
+    ui.titulo(st, "Metas", "Quanto guardar por mês para chegar lá")
     with st.expander("➕ Nova meta"):
         with st.form("nova_meta", clear_on_submit=True):
             nome = st.text_input("Nome", placeholder="Viajar em 2028")
@@ -349,13 +365,7 @@ def pg_metas():
     for m in sorted(d["metas"], key=lambda x: x["prazo"]):
         g = sv.saldo_guardado(d["aportes_meta"], m["id"])
         r = mt.resumir_meta(float(m["valor_alvo"]), g, sv.para_data(m["prazo"]), sv.para_data(m["criado_em"]))
-        cor = {"concluida": VERDE, "no_ritmo": AZUL, "atrasada": "#f2a600", "vencida": VERMELHO}[r.status]
-        st.markdown(
-            f'<div class="card"><b>{m["nome"]}</b> · <small>prazo {data_br(sv.para_data(m["prazo"]))} '
-            f'({r.meses_restantes} meses)</small>{barra(r.progresso, cor)}'
-            f'<b>{brl(r.guardado)}</b> de {brl(r.alvo)} ({pct(r.progresso)})<br>'
-            f'<small>Faltam {brl(r.faltante)} · guardar <b>{brl(r.mensal_necessario)}/mês</b> · '
-            f'{mt.ROTULO_STATUS[r.status]}</small></div>', unsafe_allow_html=True)
+        st.markdown(_card_meta(m, r), unsafe_allow_html=True)
         with st.expander(f"Reservar / retirar — {m['nome']}"):
             with st.form(f"ap{m['id']}", clear_on_submit=True):
                 v = st.number_input("Valor (negativo = retirada)", step=100.0, format="%.2f", key=f"v{m['id']}")
@@ -375,7 +385,7 @@ def pg_metas():
 def pg_dividas():
     repo = obter_repo()
     d = dados()
-    st.title("Dívidas")
+    ui.titulo(st, "Dívidas", "Contratos, parcelas e saldo devedor")
     with st.expander("➕ Novo contrato"):
         with st.form("nova_div", clear_on_submit=True):
             nome = st.text_input("Nome", placeholder="Empréstimo pessoal")
@@ -401,14 +411,17 @@ def pg_dividas():
         r = dv.resumir_divida(crono, pagos)
         tot += r.saldo_devedor
         prog = r.parcelas_pagas / r.parcelas_total
-        atraso = f' · <span style="color:{VERMELHO}">🔴 {len(r.atrasadas)} em atraso</span>' if r.atrasadas else ""
-        prox = f"próxima {brl(r.proxima.valor)} em {data_br(r.proxima.vencimento)}" if r.proxima else "quitada 🎉"
+        prox = (f"próxima {brl(r.proxima.valor)} em {data_br(r.proxima.vencimento)}"
+                if r.proxima else "quitada")
+        selo = ui.badge(f"{len(r.atrasadas)} em atraso", "bad") if r.atrasadas else \
+            ui.badge("Quitada" if not r.proxima else "Em dia", "ok")
         st.markdown(
-            f'<div class="card"><b>{x["nome"]}</b> <small>{x["credor"] or ""}</small>{barra(prog, AZUL)}'
-            f'<b>Saldo devedor {brl(r.saldo_devedor)}</b><br>'
-            f'<small>{r.parcelas_pagas}/{r.parcelas_total} parcelas · {prox}{atraso}<br>'
-            f'Juros restantes {brl(r.juros_restantes)} · quitação {data_br(r.quitacao_prevista)}</small></div>',
-            unsafe_allow_html=True)
+            f'<div class="card"><div class="row"><div><div class="t">{escape(x["nome"])}</div>'
+            f'<div class="m">{escape(x["credor"] or "")}</div></div>{selo}</div>{barra(prog, AZUL)}'
+            f'<div class="row"><div><span class="big">{brl(r.saldo_devedor)}</span> '
+            f'<span class="m">saldo devedor</span></div><div class="right m">{r.parcelas_pagas}/{r.parcelas_total} parcelas</div></div>'
+            f'<div class="m" style="margin-top:.35rem">{prox}<br>Juros restantes {brl(r.juros_restantes)} · '
+            f'quitação {data_br(r.quitacao_prevista)}</div></div>', unsafe_allow_html=True)
         with st.expander(f"Detalhes — {x['nome']}"):
             if r.proxima and st.button(f"Registrar pagamento da parcela {r.proxima.numero}", key=f"pg{x['id']}"):
                 repo.inserir("pagamentos_divida", {"divida_id": x["id"], "numero_parcela": r.proxima.numero,
@@ -438,7 +451,7 @@ def pg_dividas():
 def pg_fixas():
     repo = obter_repo()
     d = dados()
-    st.title("Despesas fixas")
+    ui.titulo(st, "Despesas fixas", "Contas recorrentes do mês")
     hoje = date.today()
     nomes = sv.nomes_categorias(d["categorias"])
     with st.expander("➕ Nova despesa fixa"):
@@ -464,19 +477,22 @@ def pg_fixas():
     if atr:
         st.error(f"{len(atr)} conta(s) em atraso: " + ", ".join(s.nome for s in atr))
     for s in sts:
-        c1, c2 = st.columns([3, 1])
+        c1, c2 = st.columns([3, 1], vertical_alignment="center")
         extra = f" · pago em {data_br(s.data_pagamento)}" if s.status == "pago" else \
             (f" · {abs(s.dias)} dia(s) de atraso" if s.status == "atrasado" else "")
-        c1.markdown(f"{fx.ICONE[s.status]} **{s.nome}** — {brl(s.valor_pago if s.status == 'pago' else s.valor_previsto)}"
-                    f"<br><small>vence {data_br(s.vencimento)} · {fx.ROTULO[s.status]}{extra}</small>",
-                    unsafe_allow_html=True)
+        valor = s.valor_pago if s.status == "pago" else s.valor_previsto
+        c1.markdown(
+            f'<div class="card compacto" style="margin:0"><div class="row"><div><div class="t">{escape(s.nome)}</div>'
+            f'<div class="m">vence {data_br(s.vencimento)}{extra}</div></div><div class="right">'
+            f'<div class="t">{brl(valor)}</div>{ui.badge(fx.ROTULO[s.status], TOM_FIXA[s.status])}</div></div></div>',
+            unsafe_allow_html=True)
         if s.status == "pago":
             if c2.button("Desfazer", key=f"u{s.id}"):
                 for p in d["pagamentos_fixas"]:
                     if p["despesa_fixa_id"] == s.id and p["competencia"] == ref.isoformat():
                         repo.excluir("pagamentos_fixas", p["id"])
                 st.rerun()
-        elif c2.button("Pagar", key=f"p{s.id}"):
+        elif c2.button("Pagar", key=f"p{s.id}", type="primary"):
             repo.inserir("pagamentos_fixas", {"despesa_fixa_id": s.id, "competencia": ref.isoformat(),
                                                "valor_pago": s.valor_previsto, "data_pagamento": hoje.isoformat()})
             st.rerun()
@@ -485,7 +501,7 @@ def pg_fixas():
 def pg_cadastros():
     repo = obter_repo()
     d = dados()
-    st.title("Cadastros")
+    ui.titulo(st, "Cadastros", "Contas, categorias e regras")
     st.subheader("Contas")
     with st.form("nova_conta", clear_on_submit=True):
         c1, c2 = st.columns(2)
